@@ -1,11 +1,11 @@
 //! Just enough HTTP: a client for UPnP control and a server that streams the current video to the TV.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::convert::{self, Live};
 
@@ -133,7 +133,10 @@ impl Server {
             for c in l.incoming().flatten() {
                 let map = map.clone();
                 let _ = std::thread::Builder::new().name("cast-client".into()).spawn(move || {
-                    let _ = serve(c, &map);
+                    let end = c.try_clone();
+                    if let (Ok(()), Ok(end)) = (serve(c, &map), end) {
+                        finish(end);
+                    }
                 });
             }
         })?;
@@ -189,6 +192,25 @@ fn parse_range(h: Option<&String>, len: u64) -> Result<Option<(u64, u64)>, ()> {
 fn dlna_features(seekable: bool) -> String {
     let (op, flags) = if seekable { ("01", "01700000") } else { ("00", "01500000") };
     format!("DLNA.ORG_OP={op};DLNA.ORG_CI={};DLNA.ORG_FLAGS={flags}{}", !seekable as u8, "0".repeat(24))
+}
+
+/// Ends the connection only after the other side has read everything. A plain close may reset the
+/// connection, on Windows especially, and then the TV loses the end of the video.
+fn finish(mut s: TcpStream) {
+    if s.shutdown(Shutdown::Write).is_err() {
+        return;
+    }
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let began = Instant::now();
+    let mut rest = [0u8; 4096];
+    while began.elapsed() < Duration::from_secs(60) {
+        match s.read(&mut rest) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+            Err(_) => return,
+        }
+    }
 }
 
 fn serve(s: TcpStream, items: &Mutex<HashMap<String, Resource>>) -> std::io::Result<()> {
@@ -332,6 +354,25 @@ mod tests {
         assert_eq!(r("bytes=-5"), Ok(Some((95, 99))));
         assert_eq!(r("bytes=100-"), Err(()));
         assert_eq!(parse_range(None, 100), Ok(None));
+    }
+
+    /// Closing must not throw away data the TV has not read yet.
+    #[test]
+    fn close_keeps_unread_data() {
+        let f = std::env::temp_dir().join(format!("kinora-close-{}", std::process::id()));
+        std::fs::write(&f, vec![7u8; 50_000]).unwrap();
+        let server = Server::start().unwrap();
+        let p = server.publish(vec![("v.mp4", Resource::File { path: f.clone(), mime: "video/mp4".into() })]).remove(0);
+        let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        s.write_all(format!("GET {p} HTTP/1.1\r\nConnection: close\r\n\r\n").as_bytes()).unwrap();
+        // the answer is sent completely, then something else arrives from the TV
+        std::thread::sleep(Duration::from_millis(300));
+        s.write_all(b"\r\n").unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        let mut all = Vec::new();
+        s.read_to_end(&mut all).unwrap();
+        assert!(all.ends_with(&[7u8; 50_000]));
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]
