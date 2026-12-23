@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kinora
+GenericName=Video Player
+Comment=Modern video player with HDR and Dolby Vision support and casting to TVs
+Exec=kinora %F
+Icon=kinora
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mp2t;video/mpeg;video/x-ms-wmv;video/x-flv;video/ogg;video/3gpp;
+StartupWMClass=kinora
+Keywords=video;movie;film;player;hdr;chromecast;dlna;
