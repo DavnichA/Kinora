@@ -25,7 +25,33 @@ jobs:
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
-      - run: brew install mpv ffmpeg
+      - name: Playback engine (libmpv) and ffmpeg
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: brew install mpv ffmpeg
+      # Homebrew stopped making ready packages for Intel in September 2026, and building everything
+      # from source takes hours. This snapshot, also used by mpv's own CI, still has all of them.
+      - name: Playback engine (libmpv) and ffmpeg (Intel)
+        if: matrix.target == 'x86_64-apple-darwin'
+        timeout-minutes: 30
+        env:
+          SNAPSHOT: 956fbd2598f7b0bc3c7ef72edaa622e19415f6c9
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_FROM_API: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+        run: |
+          core="$(brew --repository)/Library/Taps/homebrew/homebrew-core"
+          if [ ! -d "$core/.git" ]; then
+            git init --quiet "$core"
+            git -C "$core" remote add origin https://github.com/Homebrew/homebrew-core
+          fi
+          git -C "$core" fetch --quiet --depth=1 origin "$SNAPSHOT"
+          git -C "$core" checkout --quiet --force FETCH_HEAD
+          # links of the preinstalled Python are in the way of Homebrew's one
+          find /usr/local/bin -lname '*/Library/Frameworks/Python.framework/*' -print -delete
+          brew install mpv ffmpeg
+          lipo -archs "$(brew --prefix)/lib/libmpv.2.dylib"
+          "$(brew --prefix)/bin/ffmpeg" -hide_banner -version | head -1
       - run: packaging/macos/build-dmg.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
