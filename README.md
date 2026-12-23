@@ -29,7 +29,6 @@ Installers for every platform are attached to each
 | Platform | File | Notes |
 |---|---|---|
 | macOS (Apple Silicon) | `Kinora-x.y.z-macos-arm64.dmg` | macOS 15 or newer; drag **Kinora** to *Applications* |
-| macOS (Intel) | `Kinora-x.y.z-macos-x86_64.dmg` | macOS 15 or newer; drag **Kinora** to *Applications* |
 | Windows 10/11 | `Kinora-x.y.z-windows-x64-setup.exe` | Installer; a portable `.zip` is also provided |
 | Linux (Debian/Ubuntu) | `kinora_x.y.z_amd64.deb` | `sudo apt install ./kinora_*.deb` |
 | Linux (other) | `Kinora-x.y.z-linux-x86_64.tar.gz` | Needs libmpv; ffmpeg for casting |
